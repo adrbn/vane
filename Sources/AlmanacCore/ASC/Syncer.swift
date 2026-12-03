@@ -406,10 +406,26 @@ public struct Syncer: Sendable {
     // MARK: ratings + icon (public iTunes lookup; no auth)
 
     func syncRatings(app: String) async throws {
-        // ponytail: US storefront only. Summing every storefront means ~175 lookups per app.
-        let (data, _) = try await URLSession.shared.data(from: URL(string: "https://itunes.apple.com/lookup?id=\(app)&country=us")!)
-        let r = ((try JSONSerialization.jsonObject(with: data) as? JSON)?["results"] as? [JSON])?.first
-        if let count = r?["userRatingCount"] as? Int { try store.write([.init(app, Day.today(), .ratingsTotal, "", Double(count))]) }
+        // Each storefront keeps its own ratings: sum every country the app was downloaded in (plus the US, for the icon).
+        func lookup(_ country: String) async -> JSON? {
+            guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "https://itunes.apple.com/lookup?id=\(app)&country=\(country)")!) else { return nil }
+            return ((try? JSONSerialization.jsonObject(with: data) as? JSON)?["results"] as? [JSON])?.first
+        }
+        let rows = (try? store.db.query("SELECT DISTINCT territory FROM daily WHERE app_id=? AND territory<>'' AND metric IN ('first_downloads','redownloads') AND value>0", [app])) ?? []
+        let countries = Set(rows.map { $0.s(0).lowercased() }).union(["us"])
+        let found = await withTaskGroup(of: (String, JSON?).self) { group in
+            for c in countries { group.addTask { (c, await lookup(c)) } }
+            var out: [String: JSON] = [:]
+            for await (c, r) in group { if let r { out[c] = r } }
+            return out
+        }
+        let counts = found.compactMapValues { $0["userRatingCount"] as? Int }
+        if !counts.isEmpty {
+            let day = Day.today()
+            try store.write([.init(app, day, .ratingsTotal, "", Double(counts.values.reduce(0, +)))]
+                + counts.map { .init(app, day, .ratingsTotal, $0.key.uppercased(), Double($0.value)) })
+        }
+        let r = found["us"]
         if let icon = r?["artworkUrl100"] as? String { store.setMeta("icon_\(app)", icon) }
         // Not on the US store (unreleased, removed, other countries only): take the icon of the latest build instead.
         else if let icon = try? await buildIcon(app: app) { store.setMeta("icon_\(app)", icon) }
