@@ -20,6 +20,14 @@ public enum KeywordRanks {
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    /// Words of the name and subtitle, which Apple indexes too, minus small words and those already in the keywords field.
+    public static func titleTerms(name: String, subtitle: String, keywords: String) -> [String] {
+        let small: Set<String> = ["and", "the", "for", "you", "your", "with", "app", "des", "les", "pour", "und", "der", "die", "das", "per", "con"]
+        var seen = Set(terms(keywords))
+        return (name + " " + subtitle).lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            .filter { $0.count > 2 && !small.contains($0) && seen.insert($0).inserted }
+    }
+
     /// 1-based position of `app` in an iTunes search response, 0 when absent.
     public static func rank(of app: String, in data: Data) -> Int {
         let results = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["results"] as? [[String: Any]] ?? []
@@ -51,6 +59,7 @@ extension Syncer {
         let listing = store.listing(app)
         guard let primary = listing.first(where: { $0.locale == "en-US" }) ?? listing.first else { return }
         let terms = KeywordRanks.terms(primary.keywords)
+            + KeywordRanks.titleTerms(name: primary.name, subtitle: primary.subtitle, keywords: primary.keywords)
         guard !terms.isEmpty else { return }
         let top = store.byTerritory(app, .firstDownloads, from: Day.add(-90, to: today), to: today)
             .sorted { $0.value > $1.value }.prefix(3).map { $0.key.lowercased() }

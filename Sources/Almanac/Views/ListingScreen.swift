@@ -125,6 +125,17 @@ struct ListingView: View {
 
     static func previewPad(_ t: AlmanacTheme) -> CGFloat { min(max(t.r - 10, 10), 18) }
 
+    private func termChip(_ w: String, _ r: [KeywordRank], warn: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(w).foregroundStyle(warn ? t.warn : t.label)
+            if let best = Self.best(r) { Self.rankLabel(best, t) }
+        }
+        .font(t.font(11)).lineLimit(1)
+        .padding(.horizontal, 7).frame(height: 20)
+        .background(warn ? t.warn.opacity(0.14) : t.fill, in: Capsule())
+        .help(r.map { "\(Territories.name($0.country.uppercased())): \(Self.position($0.rank))" + ($0.previous.map { String(localized: " (was \(Self.position($0)))") } ?? "") }.joined(separator: "\n"))
+    }
+
     /// How the name and subtitle read in App Store search, plus the keywords as Apple indexes them.
     private func preview(_ l: ListingLocale) -> some View {
         let words = l.keywords.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -145,20 +156,16 @@ struct ListingView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 getButton
             }
+            // Apple indexes the name and subtitle as well: their words get a position too, once checked.
+            let titleWords = KeywordRanks.titleTerms(name: l.name, subtitle: l.subtitle, keywords: l.keywords).filter { ranks[$0] != nil }
+            if !titleWords.isEmpty {
+                Text("Name and subtitle").font(t.font(11, .semibold)).foregroundStyle(t.label2).padding(.top, 4)
+                FlowLayout(spacing: 4) { ForEach(titleWords, id: \.self) { w in termChip(w, ranks[w] ?? [], warn: false) } }
+            }
             if !words.isEmpty {
                 Text("Keywords · \(words.count)").font(t.font(11, .semibold)).foregroundStyle(t.label2).padding(.top, 4)
                 FlowLayout(spacing: 4) {
-                    ForEach(words, id: \.self) { w in
-                        let r = ranks[w.lowercased()] ?? []
-                        HStack(spacing: 4) {
-                            Text(w).foregroundStyle(repeats.contains(w) ? t.warn : t.label)
-                            if let best = Self.best(r) { Self.rankLabel(best, t) }
-                        }
-                        .font(t.font(11)).lineLimit(1)
-                        .padding(.horizontal, 7).frame(height: 20)
-                        .background(repeats.contains(w) ? t.warn.opacity(0.14) : t.fill, in: Capsule())
-                        .help(r.map { "\(Territories.name($0.country.uppercased())): \(Self.position($0.rank))" + ($0.previous.map { String(localized: " (was \(Self.position($0)))") } ?? "") }.joined(separator: "\n"))
-                    }
+                    ForEach(words, id: \.self) { w in termChip(w, ranks[w.lowercased()] ?? [], warn: repeats.contains(w)) }
                 }
                 if let day = ranks.values.first?.first?.day {
                     Text("Search position, best of \(Set(ranks.values.joined().map { $0.country.uppercased() }).sorted().joined(separator: ", ")) · \(AppStoreData.md(day))")
