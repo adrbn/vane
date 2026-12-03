@@ -6,27 +6,26 @@ struct PhoneReviews: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     @State private var needsReply = false
-    @State private var replying: Review?
 
     var body: some View {
         let _ = model.revision
         let app = model.appId ?? ""
         let all = model.store.reviews(app)
         let versions = model.store.versions(app)
-        let shown = needsReply ? all.filter { $0.response == nil } : all
-        PhoneScreen(title: String(localized: "Reviews"), subtitle: [String(localized: "\(all.count) reviews"), String(localized: "\(all.filter { $0.response == nil }.count) without a reply")].joined(separator: " · ")) {
+        let shown = needsReply ? all.filter(\.needsReply) : all
+        PhoneScreen(title: String(localized: "Reviews"), subtitle: [String(localized: "\(all.count) reviews"), String(localized: "\(all.filter(\.needsReply).count) without a reply")].joined(separator: " · ")) {
             summary(all)
             PhoneSegments(options: [(false, String(localized: "All")), (true, String(localized: "Needs reply"))], selection: $needsReply)
             if shown.isEmpty {
                 Text(needsReply ? String(localized: "Every review has a reply.") : String(localized: "No reviews yet.")).font(t.font(13)).foregroundStyle(t.label2).phoneCard()
             }
             ForEach(shown) { r in
-                ThemedReviewRow(review: r, version: ReviewInfo.version(r, versions), replying: $replying)
+                ThemedReviewRow(review: r, version: ReviewInfo.version(r, versions))
                     .phoneCard(padding: 0)
             }
         }
-        .sheet(item: $replying) { r in
-            PhoneReplySheet(review: r, version: ReviewInfo.version(r, versions)) { replying = nil }
+        .sheet(item: Binding(get: { model.replying }, set: { model.replying = $0 })) { r in
+            PhoneReplySheet(review: r, version: ReviewInfo.version(r, versions)) { model.replying = nil }
                 .environment(\.theme, t)
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(44)

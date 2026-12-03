@@ -22,7 +22,7 @@ enum WidgetFeed {
             app: app.name, day: InsightCardView.when(last.day), downloads: Num.int(last.value),
             change: change?.text, up: change?.up ?? true, spark: s.suffix(28).map(\.value), month: month,
             rating: reviews.isEmpty ? nil : ReviewInfo.average(reviews), reviews: reviews.count,
-            needsReply: reviews.filter { $0.response == nil }.count,
+            needsReply: reviews.filter(\.needsReply).count,
             accent: [Double(a.red), Double(a.green), Double(a.blue)], updated: .now)
         do {
             try snap.save()

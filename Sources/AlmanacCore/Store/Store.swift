@@ -32,7 +32,12 @@ public final class Store: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS sources(app_id TEXT, report TEXT, day TEXT, territory TEXT, download_type TEXT, source_type TEXT,
             source_info TEXT, value REAL, PRIMARY KEY(app_id, report, day, territory, download_type, source_type, source_info));
         CREATE TABLE IF NOT EXISTS ranks(app_id TEXT, day TEXT, country TEXT, term TEXT, rank INTEGER, PRIMARY KEY(app_id, day, country, term));
+        CREATE TABLE IF NOT EXISTS review_versions(review_id TEXT, rating INTEGER, title TEXT, body TEXT, created TEXT,
+            UNIQUE(review_id, rating, title, body, created));
         """)
+        // Columns added after the first release: existing databases gain them, rows stay.
+        let cols = Set(try db.query("PRAGMA table_info(reviews)").map { $0.s(1) })
+        for c in ["created_at", "response_date"] where !cols.contains(c) { try db.exec("ALTER TABLE reviews ADD COLUMN \(c) TEXT") }
     }
 
     // MARK: apps
@@ -85,7 +90,7 @@ public final class Store: @unchecked Sendable {
     }
 
     public func removeAll() throws {
-        try db.exec("DELETE FROM apps; DELETE FROM daily; DELETE FROM versions; DELETE FROM reviews; DELETE FROM listing; DELETE FROM insights; DELETE FROM meta; DELETE FROM events;")
+        try db.exec("DELETE FROM apps; DELETE FROM daily; DELETE FROM versions; DELETE FROM reviews; DELETE FROM review_versions; DELETE FROM listing; DELETE FROM insights; DELETE FROM meta; DELETE FROM events;")
     }
 
     // MARK: daily series
@@ -271,18 +276,57 @@ public final class Store: @unchecked Sendable {
 
     // MARK: reviews
 
+    /// Stores a review from App Store Connect. An edit is never lost: Apple gives an edited review a new id and drops the old
+    /// one, so the reviewer's earlier review on this app and storefront becomes a previous version of the new one; the same id
+    /// coming back with other content keeps the old content too.
     public func upsert(review r: Review) throws {
-        try db.query("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?,?,?,?)",
-                     [r.id, r.appId, r.rating, r.title, r.body, r.reviewer, r.territory, r.created, r.response])
+        if !r.reviewer.isEmpty {
+            let others = try db.query("SELECT id FROM reviews WHERE app_id=? AND reviewer=? AND territory=? AND id<>?",
+                                      [r.appId, r.reviewer, r.territory, r.id]).map { $0.s(0) }
+            for id in others {
+                guard let other = storedReview(id) else { continue }
+                if Self.isNewer(other, than: r) { return try archive(r, under: other.id) } // r is the older one
+                try archive(other, under: r.id)
+                try db.query("UPDATE review_versions SET review_id=? WHERE review_id=?", [r.id, other.id])
+                try db.query("DELETE FROM reviews WHERE id=?", [other.id])
+            }
+        }
+        if let old = storedReview(r.id), (old.rating, old.title, old.body, old.created) != (r.rating, r.title, r.body, r.created) {
+            try archive(old, under: r.id)
+        }
+        try db.query("INSERT OR REPLACE INTO reviews(id,app_id,rating,title,body,reviewer,territory,created,response,created_at,response_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                     [r.id, r.appId, r.rating, r.title, r.body, r.reviewer, r.territory, r.created, r.response, r.createdAt, r.responseDate])
+    }
+
+    private static func isNewer(_ a: Review, than b: Review) -> Bool {
+        if let x = Review.date(a.createdAt), let y = Review.date(b.createdAt) { return x > y }
+        return a.created > b.created
+    }
+
+    private func archive(_ r: Review, under id: String) throws {
+        try db.query("INSERT OR IGNORE INTO review_versions VALUES(?,?,?,?,?)", [id, r.rating, r.title, r.body, r.created])
+    }
+
+    private static let reviewColumns = "id,app_id,rating,title,body,reviewer,territory,created,response,created_at,response_date"
+    private static func review(_ row: Row, previous: [ReviewVersion] = []) -> Review {
+        Review(id: row.s(0), appId: row.s(1), rating: row.i(2), title: row.s(3), body: row.s(4), reviewer: row.s(5), territory: row.s(6),
+               created: row.s(7), response: row.opt(8), createdAt: row.opt(9), responseDate: row.opt(10), previous: previous)
+    }
+
+    private func storedReview(_ id: String) -> Review? {
+        ((try? db.query("SELECT \(Self.reviewColumns) FROM reviews WHERE id=?", [id])) ?? []).first.map { Self.review($0) }
     }
 
     public func reviews(_ app: String) -> [Review] {
-        ((try? db.query("SELECT id,app_id,rating,title,body,reviewer,territory,created,response FROM reviews WHERE app_id IN (SELECT value FROM json_each(?)) ORDER BY created DESC", [scope(app)])) ?? [])
-            .map { Review(id: $0.s(0), appId: $0.s(1), rating: $0.i(2), title: $0.s(3), body: $0.s(4), reviewer: $0.s(5), territory: $0.s(6), created: $0.s(7), response: $0.opt(8)) }
+        let versions = Dictionary(grouping: (try? db.query("SELECT review_id,rating,title,body,created FROM review_versions ORDER BY created DESC, rowid DESC")) ?? [],
+                                  by: { $0.s(0) })
+            .mapValues { $0.map { ReviewVersion(rating: $0.i(1), title: $0.s(2), body: $0.s(3), created: $0.s(4)) } }
+        return ((try? db.query("SELECT \(Self.reviewColumns) FROM reviews WHERE app_id IN (SELECT value FROM json_each(?)) ORDER BY created DESC", [scope(app)])) ?? [])
+            .map { Self.review($0, previous: versions[$0.s(0)] ?? []) }
     }
 
-    public func setResponse(review id: String, _ text: String) throws {
-        try db.query("UPDATE reviews SET response=? WHERE id=?", [text, id])
+    public func setResponse(review id: String, _ text: String, at date: Date = Date()) throws {
+        try db.query("UPDATE reviews SET response=?, response_date=? WHERE id=?", [text, date.formatted(.iso8601), id])
     }
 
     // MARK: listing

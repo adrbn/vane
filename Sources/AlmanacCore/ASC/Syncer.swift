@@ -301,14 +301,16 @@ public struct Syncer: Sendable {
     func syncReviews(app: String) async throws {
         let (data, included) = try await client.all("v1/apps/\(app)/customerReviews",
                                                     query: ["sort": "-createdDate", "limit": "200", "include": "response"], maxPages: 5)
-        let responses = Dictionary(included.filter { ($0["type"] as? String) == "customerReviewResponses" }.map { ($0.id, $0.attr("responseBody")) },
+        let responses = Dictionary(included.filter { ($0["type"] as? String) == "customerReviewResponses" }.map { ($0.id, $0) },
                                    uniquingKeysWith: { a, _ in a })
         for r in data {
             let a = r.attrs
+            let response = r.rel("response").flatMap { responses[$0] }
             try store.upsert(review: Review(
                 id: r.id, appId: app, rating: a["rating"] as? Int ?? 0, title: r.attr("title"), body: r.attr("body"),
                 reviewer: r.attr("reviewerNickname"), territory: Territories.alpha2(r.attr("territory")),
-                created: String(r.attr("createdDate").prefix(10)), response: r.rel("response").flatMap { responses[$0] }))
+                created: String(r.attr("createdDate").prefix(10)), response: response?.attr("responseBody"),
+                createdAt: r.attr("createdDate"), responseDate: response?.attr("lastModifiedDate")))
         }
     }
 

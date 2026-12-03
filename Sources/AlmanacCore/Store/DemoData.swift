@@ -111,9 +111,16 @@ public enum DemoData {
             for (back, v, title) in spec.versions {
                 try store.upsert(version: VersionMark(day: Day.add(-back, to: lastDay), version: v, title: title), app: spec.app.id)
             }
+            // Dates move with today, so a review rewritten under the same id would read as an edit: start the reviews afresh.
+            try store.db.query("DELETE FROM review_versions WHERE review_id IN (SELECT id FROM reviews WHERE app_id=?)", [spec.app.id])
+            try store.db.query("DELETE FROM reviews WHERE app_id=?", [spec.app.id])
+            // One review per reviewer, as on the App Store: a nickname seen twice would read as an edited review.
+            var seen: [String: Int] = [:]
             for (i, r) in reviews(for: n, lastDay: lastDay).enumerated() {
+                seen[r.3, default: 0] += 1
+                let reviewer = seen[r.3] == 1 ? r.3 : "\(r.3)\(seen[r.3]!)"
                 try store.upsert(review: Review(id: "\(spec.app.id)-r\(i)", appId: spec.app.id, rating: r.0, title: r.1, body: r.2,
-                                                reviewer: r.3, territory: r.4, created: r.5, response: r.6))
+                                                reviewer: reviewer, territory: r.4, created: r.5, response: r.6))
             }
             for l in listings(spec.app.id, n) { try store.upsert(listing: l) }
         }

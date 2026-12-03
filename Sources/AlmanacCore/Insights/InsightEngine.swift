@@ -209,7 +209,7 @@ public struct InsightEngine {
         let recent = store.reviews(app).prefix(10)
         guard recent.count == 10 else { return nil }
         let avg = Double(recent.map(\.rating).reduce(0, +)) / 10
-        let unanswered = recent.filter { $0.rating <= 2 && $0.response == nil }.count
+        let unanswered = recent.filter { $0.rating <= 2 && $0.needsReply }.count
         guard avg < 3.5 || unanswered >= 3 else { return nil }
         return Insight(id: id("low-reviews", recent.first!.created), appId: app, kind: "low-reviews", category: .ratings,
                        title: avg < 3.5 ? String(localized: "Recent reviews average \(String(format: "%.1f", avg)) stars") : String(localized: "\(unanswered) unhappy reviews have no reply"),

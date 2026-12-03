@@ -96,9 +96,38 @@ public struct Review: Identifiable, Hashable, Sendable {
     public var territory: String
     public var created: String
     public var response: String?
-    public init(id: String, appId: String, rating: Int, title: String, body: String, reviewer: String, territory: String, created: String, response: String?) {
+    /// Full timestamps from App Store Connect (created is only the day). Nil until a sync fills them.
+    public var createdAt: String?
+    public var responseDate: String?
+    /// Earlier versions of this review, newest first. Apple gives an edited review a new id; Vane keeps what it replaced.
+    public var previous: [ReviewVersion] = []
+    public init(id: String, appId: String, rating: Int, title: String, body: String, reviewer: String, territory: String, created: String, response: String?,
+                createdAt: String? = nil, responseDate: String? = nil, previous: [ReviewVersion] = []) {
         self.id = id; self.appId = appId; self.rating = rating; self.title = title; self.body = body
         self.reviewer = reviewer; self.territory = territory; self.created = created; self.response = response
+        self.createdAt = createdAt; self.responseDate = responseDate; self.previous = previous
+    }
+
+    public var edited: Bool { !previous.isEmpty }
+
+    /// The reply was written before the current version of the review, so it answers an earlier one.
+    public var replyIsStale: Bool {
+        guard response != nil, let replied = Review.date(responseDate), let written = Review.date(createdAt) else { return false }
+        return replied < written
+    }
+
+    public var needsReply: Bool { response == nil || replyIsStale }
+
+    static func date(_ s: String?) -> Date? { s.flatMap { try? Date($0, strategy: .iso8601) } }
+}
+
+public struct ReviewVersion: Hashable, Sendable {
+    public var rating: Int
+    public var title: String
+    public var body: String
+    public var created: String
+    public init(rating: Int, title: String, body: String, created: String) {
+        self.rating = rating; self.title = title; self.body = body; self.created = created
     }
 }
 

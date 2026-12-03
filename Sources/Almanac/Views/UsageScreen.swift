@@ -215,8 +215,8 @@ private struct RatingsCard: View {
                             Text(r.title).font(t.font(15, .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         }
                         Text(r.body).font(t.font(13)).lineSpacing(3).lineLimit(4)
-                        Text(verbatim: "\(r.reviewer) · \(AppStoreData.md(r.created)) · \(r.response == nil ? String(localized: "Not replied yet") : String(localized: "Replied"))")
-                            .font(t.font(12)).foregroundStyle(r.response == nil ? t.warn : t.label2)
+                        Text(verbatim: "\(r.reviewer) · \(AppStoreData.md(r.created)) · \(r.response == nil ? String(localized: "Not replied yet") : r.replyIsStale ? String(localized: "Edited since your reply") : String(localized: "Replied"))")
+                            .font(t.font(12)).foregroundStyle(r.needsReply ? t.warn : t.label2)
                     }
                     .padding(.top, i == 0 ? 4 : 14)
                     .overlay(alignment: .top) { if i > 0 { t.sep.frame(height: 1) } }

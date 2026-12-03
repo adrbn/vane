@@ -14,14 +14,13 @@ struct ReviewsView: View {
     @State private var version: String?
     @State private var search = ""
     @State private var searching = false
-    @State private var replying: Review?
 
     var body: some View {
         let app = model.appId ?? ""
         let all = model.store.reviews(app)
         let versions = model.store.versions(app)
         let shown = all.filter {
-            (!needsReply || $0.response == nil) && (rating == 0 || $0.rating == rating)
+            (!needsReply || $0.needsReply) && (rating == 0 || $0.rating == rating)
                 && (territory == nil || $0.territory == territory)
                 && (version == nil || ReviewInfo.version($0, versions) == version)
                 && (search.isEmpty || "\($0.title) \($0.body) \($0.reviewer)".localizedCaseInsensitiveContains(search))
@@ -44,16 +43,10 @@ struct ReviewsView: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
             }
-            .blur(radius: replying == nil ? 0 : 16)
-            if let r = replying {
-                CenteredSheet(onDismiss: { replying = nil }) {
-                    ThemedReplySheet(review: r, version: ReviewInfo.version(r, versions), close: { replying = nil })
-                }
-            }
         }
         .onAppear {
             model.chatContext = "Screen: Reviews for \(model.app?.name ?? "")\n"
-                + all.prefix(60).map { "[\($0.rating)★ \($0.created) \($0.territory)\($0.response == nil ? "" : ", replied")] \($0.title): \($0.body)" }.joined(separator: "\n")
+                + all.prefix(60).map { "[\($0.rating)★ \($0.created) \($0.territory)\($0.response == nil ? "" : $0.replyIsStale ? ", edited after your reply" : ", replied")] \($0.title): \($0.body)" }.joined(separator: "\n")
         }
         .onChange(of: model.pendingLink, initial: true) {
             // An assistant button: start from a clean filter set, then apply only what the button asks for.
@@ -177,7 +170,7 @@ struct ReviewsView: View {
     }
 
     private func waitingCard(_ all: [Review]) -> some View {
-        let waiting = all.filter { $0.response == nil }
+        let waiting = all.filter(\.needsReply)
         let low = waiting.filter { $0.rating <= 2 }.count
         return VStack(alignment: .leading, spacing: 4) {
             Text("Waiting for a reply").font(t.font(11)).foregroundStyle(t.label2)
@@ -244,7 +237,7 @@ struct ReviewsView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
-                            ThemedReviewRow(review: r, version: ReviewInfo.version(r, versions), replying: $replying, highlight: search)
+                            ThemedReviewRow(review: r, version: ReviewInfo.version(r, versions), highlight: search)
                                 .overlay(alignment: .top) { if i > 0 { t.sep.frame(height: 1) } }
                         }
                         // A short list leaves room: use it for the context of those reviews, from real data.
@@ -291,7 +284,7 @@ private struct ReviewContext: View {
         let daily = model.store.series(app, .downloads)
         let weeks = Dictionary(grouping: daily) { Day.weekStart($0.day) }.map { (day: $0.key, value: $0.value.map(\.value).reduce(0, +)) }.sorted { $0.day < $1.day }
         let total = daily.map(\.value).reduce(0, +)
-        let replied = reviews.filter { $0.response != nil }.count
+        let replied = reviews.filter { !$0.needsReply }.count
         let last = reviews.map(\.created).max()
         let ratings = model.store.series(app, .ratingsTotal).last?.value
         VStack(alignment: .leading, spacing: 16) {
@@ -375,8 +368,8 @@ struct ThemedReviewRow: View {
     @Environment(\.theme) private var t
     var review: Review
     var version: String?
-    @Binding var replying: Review?
     var highlight = ""
+    @Environment(AppModel.self) private var model
     @State private var translation: String?
     @State private var config: TranslationSession.Configuration?
 
@@ -399,7 +392,8 @@ struct ThemedReviewRow: View {
                 ThemedStars(rating: review.rating)
                 Text(marked(review.title)).font(t.font(13, .semibold)).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Text(AppStoreData.md(review.created)).font(t.font(11)).foregroundStyle(t.label2)
+                Text(review.edited ? String(localized: "Edited \(AppStoreData.md(review.created))") : AppStoreData.md(review.created))
+                    .font(t.font(11)).foregroundStyle(t.label2)
             }
             Text(translation.map { AttributedString($0) } ?? marked(review.body)).font(t.font(13)).lineSpacing(3).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -412,20 +406,45 @@ struct ThemedReviewRow: View {
                         if translation != nil { translation = nil } else { config = .init(target: Locale.Language(identifier: "en")) }
                     }
                 }
-                if review.response == nil {
-                    SmallButton(label: String(localized: "Reply…"), symbol: "sparkles", prominent: true) { replying = review }
+                if review.needsReply {
+                    SmallButton(label: String(localized: "Reply…"), symbol: "sparkles", prominent: true) { model.replying = review }
                 }
             }
             .padding(.top, 2)
             if let r = review.response {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Your reply").font(t.font(11, .semibold)).foregroundStyle(t.label2)
+                    Text(review.replyIsStale ? String(localized: "Your reply, to an earlier version") : String(localized: "Your reply"))
+                        .font(t.font(11, .semibold)).foregroundStyle(review.replyIsStale ? t.warn : t.label2)
                     Text(r).font(t.font(12)).foregroundStyle(t.label2).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(t.fill2, in: RoundedRectangle(cornerRadius: t.rS, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: t.rS, style: .continuous).strokeBorder(t.sep, lineWidth: 1))
                 .padding(.top, 4)
+            }
+            if review.edited {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(review.previous, id: \.self) { v in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 8) {
+                                    ThemedStars(rating: v.rating)
+                                    Text(v.title).font(t.font(12, .semibold))
+                                    Spacer()
+                                    Text(AppStoreData.md(v.created)).font(t.font(11)).foregroundStyle(t.label2)
+                                }
+                                Text(v.body).font(t.font(12)).foregroundStyle(t.label2).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(t.sep2).frame(width: 2) }
+                    .padding(.top, 6)
+                } label: {
+                    Text(review.previous.count == 1 ? String(localized: "Earlier version") : String(localized: "\(review.previous.count) earlier versions"))
+                        .font(t.font(11, .semibold)).foregroundStyle(t.label2)
+                }
             }
         }
         .padding(16)

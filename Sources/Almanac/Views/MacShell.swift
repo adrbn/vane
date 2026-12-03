@@ -58,6 +58,15 @@ struct RootView: View {
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .id("\(model.appId ?? "")-\(model.revision)")
+                    .blur(radius: model.replying == nil ? 0 : 16)
+                    // Outside the screen's `.id`: a sync rebuilding the screen must not close the panel or drop the draft.
+                    .overlay {
+                        if let r = model.replying {
+                            CenteredSheet(onDismiss: { model.replying = nil }) {
+                                ThemedReplySheet(review: r, version: ReviewInfo.version(r, model.store.versions(r.appId)), close: { model.replying = nil })
+                            }
+                        }
+                    }
             }
             // A screen wider than its slot must never push the sidebar or the chat off the window.
             .frame(minWidth: 0)
@@ -205,7 +214,7 @@ struct ThemedSidebar: View {
     }
 
     private func row(_ p: Pane) -> some View {
-        let count = p == .reviews ? model.store.reviews(model.appId ?? "").filter { $0.response == nil && $0.rating <= 3 }.count : 0
+        let count = p == .reviews ? model.store.reviews(model.appId ?? "").filter { $0.needsReply && $0.rating <= 3 }.count : 0
         let dot = p == .insights && model.hasUnseenInsights
         return Button { model.section = p } label: {
             HStack(spacing: 10) {

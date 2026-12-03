@@ -38,9 +38,13 @@ struct ReportRef: Codable, Hashable {
 final class AppModel {
     let store: Store
     var apps: [AppRecord] = []
-    var appId: String? { didSet { UserDefaults.standard.set(appId, forKey: "selectedApp") } }
+    var appId: String? { didSet { UserDefaults.standard.set(appId, forKey: "selectedApp"); if appId != oldValue { replying = nil } } }
+    /// Review whose reply panel is open (Mac). Lives here, not in the screen: every sync step bumps `revision`, which rebuilds the
+    /// screen, and a panel kept in the screen's state closed by itself mid-draft.
+    var replying: Review?
     var selection: Pane? = Pane.fromLaunchArgument ?? .appStore { // bound straight to the sidebar List
         didSet {
+            if selection != oldValue { replying = nil }
             guard !navigating, let old = oldValue, old != selection else { return }
             backStack.append(old); forwardStack = []
         }
