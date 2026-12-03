@@ -11,6 +11,8 @@ struct ListingView: View {
     @State private var drafts: [String: ListingLocale] = [:]
     @AppStorage("listing.compare") private var compare = false
     @State private var busy = false
+    /// Country whose search positions the chips show; nil = the best of every checked country.
+    @State private var rankCountry: String?
     @SceneStorage("listing.message") private var messageText = ""
     @SceneStorage("listing.messageIsError") private var messageIsError = false
     /// Last upload succeeded and nothing was edited since: the button says so in green.
@@ -140,7 +142,8 @@ struct ListingView: View {
     private func preview(_ l: ListingLocale) -> some View {
         let words = l.keywords.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let repeats = Set(ListingCheck.repeated(l))
-        let ranks = Dictionary(grouping: model.store.ranks(l.appId), by: \.term)
+        let checked = model.store.ranks(l.appId)
+        let ranks = Dictionary(grouping: checked.filter { rankCountry == nil || $0.country == rankCountry }, by: \.term)
         return VStack(alignment: .leading, spacing: 12) {
             Text("In search").font(t.font(11, .semibold)).foregroundStyle(t.label2)
             // App Store layout: Get on the right. Name and subtitle take two lines at most and shrink a little
@@ -167,9 +170,16 @@ struct ListingView: View {
                 FlowLayout(spacing: 4) {
                     ForEach(words, id: \.self) { w in termChip(w, ranks[w.lowercased()] ?? [], warn: repeats.contains(w)) }
                 }
-                if let day = ranks.values.first?.first?.day {
-                    Text("Search position, best of \(Set(ranks.values.joined().map { $0.country.uppercased() }).sorted().joined(separator: ", ")) · \(AppStoreData.md(day))")
-                        .font(t.font(10)).foregroundStyle(t.label3).fixedSize(horizontal: false, vertical: true)
+                if let day = checked.first?.day {
+                    Menu {
+                        Button("All territories") { rankCountry = nil }
+                        Divider()
+                        ForEach(ListingView.countries(checked), id: \.self) { c in Button(Territories.name(c.uppercased())) { rankCountry = c } }
+                    } label: {
+                        Text(ListingView.rankFooter(checked, rankCountry, day)).font(t.font(10)).foregroundStyle(t.label3)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 }
             }
             // What shows under the screenshots: the promotional text, else the start of the description.
@@ -199,6 +209,17 @@ struct ListingView: View {
     }
 
     /// The best position across the checked countries; a keyword outside the top 200 everywhere reads "200+".
+    static func countries(_ r: [KeywordRank]) -> [String] {
+        Set(r.map(\.country)).sorted { Territories.name($0.uppercased()) < Territories.name($1.uppercased()) }
+    }
+
+    static func rankFooter(_ r: [KeywordRank], _ country: String?, _ day: String) -> String {
+        guard let country else {
+            return String(localized: "Search position, best of \(Set(r.map { $0.country.uppercased() }).sorted().joined(separator: ", ")) · \(AppStoreData.md(day))")
+        }
+        return String(localized: "Search position in \(Territories.name(country.uppercased())) · \(AppStoreData.md(day))")
+    }
+
     static func best(_ r: [KeywordRank]) -> KeywordRank? {
         r.min { ($0.rank == 0 ? Int.max : $0.rank) < ($1.rank == 0 ? Int.max : $1.rank) }
     }

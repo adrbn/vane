@@ -8,6 +8,7 @@ struct PhoneListing: View {
     @State private var locale = ""
     @State private var draft: ListingLocale?
     @State private var busy = false
+    @State private var rankCountry: String?
     @State private var status: (text: String, error: Bool)?
 
     var body: some View {
@@ -97,8 +98,10 @@ struct PhoneListing: View {
 
     /// Each keyword's best search position across the checked countries; long-press a chip for each country.
     @ViewBuilder private func ranks(_ l: ListingLocale) -> some View {
-        let all = Dictionary(grouping: model.store.ranks(l.appId), by: \.term)
-        let words = KeywordRanks.terms(l.keywords).filter { all[$0] != nil }
+        let checked = model.store.ranks(l.appId)
+        let all = Dictionary(grouping: checked.filter { rankCountry == nil || $0.country == rankCountry }, by: \.term)
+        let words = (KeywordRanks.terms(l.keywords) + KeywordRanks.titleTerms(name: l.name, subtitle: l.subtitle, keywords: l.keywords))
+            .filter { all[$0] != nil }
         if !words.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Search position").font(t.font(13, .semibold)).foregroundStyle(t.label2)
@@ -119,9 +122,14 @@ struct PhoneListing: View {
                         }
                     }
                 }
-                if let day = all.values.first?.first?.day {
-                    Text("Search position, best of \(Set(all.values.joined().map { $0.country.uppercased() }).sorted().joined(separator: ", ")) · \(AppStoreData.md(day))")
-                        .font(t.font(11)).foregroundStyle(t.label3).fixedSize(horizontal: false, vertical: true)
+                if let day = checked.first?.day {
+                    Menu {
+                        Button("All territories") { rankCountry = nil }
+                        ForEach(ListingView.countries(checked), id: \.self) { c in Button(Territories.name(c.uppercased())) { rankCountry = c } }
+                    } label: {
+                        Text(ListingView.rankFooter(checked, rankCountry, day)).font(t.font(11)).foregroundStyle(t.label3)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .phoneCard(padding: 14)

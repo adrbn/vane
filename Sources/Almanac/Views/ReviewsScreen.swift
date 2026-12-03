@@ -32,11 +32,13 @@ struct ReviewsView: View {
                 // Two panes that always reach the bottom of the window, like Mail: a short list leaves room
                 // inside its pane, never a hole under a floating card.
                 HStack(alignment: .top, spacing: 16) {
+                    // The left column follows the country filter; the other filters only narrow the list.
+                    let scoped = territory.map { c in all.filter { $0.territory == c } } ?? all
                     VStack(spacing: 16) {
-                        summary(all)
-                        versionCard(all, versions)
-                        waitingCard(all)
-                        byVersion(all, versions)
+                        summary(scoped)
+                        versionCard(scoped, versions)
+                        waitingCard(scoped)
+                        byVersion(scoped, versions)
                     }
                     .frame(width: 256)
                     list(shown, all: all, versions: versions)

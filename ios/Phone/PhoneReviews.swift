@@ -6,16 +6,33 @@ struct PhoneReviews: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     @State private var needsReply = false
+    @State private var territory: String?
 
     var body: some View {
         let _ = model.revision
         let app = model.appId ?? ""
-        let all = model.store.reviews(app)
+        let every = model.store.reviews(app)
+        let all = territory.map { c in every.filter { $0.territory == c } } ?? every
         let versions = model.store.versions(app)
         let shown = needsReply ? all.filter(\.needsReply) : all
         PhoneScreen(title: String(localized: "Reviews"), subtitle: [String(localized: "\(all.count) reviews"), String(localized: "\(all.filter(\.needsReply).count) without a reply")].joined(separator: " · ")) {
             summary(all)
-            PhoneSegments(options: [(false, String(localized: "All")), (true, String(localized: "Needs reply"))], selection: $needsReply)
+            HStack(spacing: 8) {
+                PhoneSegments(options: [(false, String(localized: "All")), (true, String(localized: "Needs reply"))], selection: $needsReply)
+                Menu {
+                    Button("All territories") { territory = nil }
+                    ForEach(Array(Set(every.map(\.territory))).sorted { Territories.name($0) < Territories.name($1) }, id: \.self) { c in
+                        Button("\(Territories.flag(c)) \(Territories.name(c))") { territory = c }
+                    }
+                } label: {
+                    Group {
+                        if let territory { Text(Territories.flag(territory)).font(.system(size: 20)) }
+                        else { Image(systemName: "globe").font(.system(size: 17, weight: .semibold)).foregroundStyle(t.label2) }
+                    }
+                    .frame(width: 44, height: 36).background(t.fill, in: Capsule())
+                }
+                .accessibilityLabel(territory.map(Territories.name) ?? String(localized: "All territories"))
+            }
             if shown.isEmpty {
                 Text(needsReply ? String(localized: "Every review has a reply.") : String(localized: "No reviews yet.")).font(t.font(13)).foregroundStyle(t.label2).phoneCard()
             }
