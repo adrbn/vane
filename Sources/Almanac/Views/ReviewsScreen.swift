@@ -117,6 +117,10 @@ struct ReviewsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ThemedStars(rating: Int(avg.rounded()), size: 11)
                     Text("\(all.count) written reviews").font(t.font(11)).foregroundStyle(t.label2)
+                    // Star-only ratings too, from the App Store itself (per country when one is picked).
+                    if let n = model.store.series(model.appId ?? "", .ratingsTotal, territory: territory ?? "").last?.value {
+                        Text("\(Num.int(n)) \(String(localized: "ratings on the App Store"))").font(t.font(11)).foregroundStyle(t.label2)
+                    }
                 }
             }
             VStack(spacing: 6) {
@@ -565,10 +569,11 @@ struct ThemedReplySheet: View {
 
     private func draft() async {
         busy = true; error = nil; defer { busy = false }
-        let style = tone == "Brief" ? "Two sentences at most." : "Warm and specific, three to five sentences."
+        // The developer's own replies to this app are the model, newest first.
+        let past = model.store.reviews(review.appId).filter { $0.id != review.id }.sorted { ($0.responseDate ?? $0.created) > ($1.responseDate ?? $1.created) }
         do {
             let reply = try await AISettings.assistant.ask(
-                "Write a reply to this App Store review in \(ReviewInfo.languageName(lang)). \(style) Address the actual problem, no 'Dear user', no promises you can't keep. Return only the reply text.",
+                ReplyPrompt.instructions(language: ReviewInfo.languageName(lang), brief: tone == "Brief", examples: past),
                 context: "App: \(model.app?.name ?? "")\nReviewer: \(review.reviewer)\nRating: \(review.rating)/5\nVersion: \(version ?? "unknown")\nTitle: \(review.title)\nReview: \(review.body)")
             text = reply; lastDraft = reply
         } catch { self.error = error.localizedDescription }

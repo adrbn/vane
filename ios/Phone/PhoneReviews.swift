@@ -55,6 +55,9 @@ struct PhoneReviews: View {
                 Text(all.isEmpty ? "—" : String(format: "%.1f", ReviewInfo.average(all))).font(t.font(48, .heavy)).tracking(-1)
                 ThemedStars(rating: Int(ReviewInfo.average(all).rounded()), size: 14)
                 Text("\(all.count) reviews").font(t.font(12)).foregroundStyle(t.label2)
+                if let n = model.store.series(model.appId ?? "", .ratingsTotal, territory: territory ?? "").last?.value {
+                    Text("\(Num.int(n)) \(String(localized: "ratings on the App Store"))").font(t.font(12)).foregroundStyle(t.label2)
+                }
             }
             VStack(spacing: 4) {
                 ForEach((1...5).reversed(), id: \.self) { s in
