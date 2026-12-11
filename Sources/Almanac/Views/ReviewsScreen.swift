@@ -521,8 +521,13 @@ struct ThemedReplySheet: View {
             .overlay(RoundedRectangle(cornerRadius: t.rS, style: .continuous).strokeBorder(t.sep, lineWidth: 1))
 
             HStack(alignment: .center, spacing: 8) {
-                Text("Suggested reply").font(t.font(13, .semibold))
-                Text("Drafted by \(AISettings.provider.title) in \(ReviewInfo.languageName(lang))").font(t.font(11)).foregroundStyle(t.label2)
+                // Editing a sent reply: the text is the developer's own until they regenerate.
+                if lastDraft.isEmpty, let sent = review.response, !sent.isEmpty {
+                    Text("Your reply").font(t.font(13, .semibold))
+                } else {
+                    Text("Suggested reply").font(t.font(13, .semibold))
+                    Text("Drafted by \(AISettings.provider.title) in \(ReviewInfo.languageName(lang))").font(t.font(11)).foregroundStyle(t.label2)
+                }
                 Spacer()
                 GlassSegments(options: [("Friendly", String(localized: "Friendly")), ("Brief", String(localized: "Brief"))], selection: $tone).fixedSize()
             }
