@@ -419,8 +419,13 @@ struct ThemedReviewRow: View {
             .padding(.top, 2)
             if let r = review.response {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(review.replyIsStale ? String(localized: "Your reply, to an earlier version") : String(localized: "Your reply"))
-                        .font(t.font(11, .semibold)).foregroundStyle(review.replyIsStale ? t.warn : t.label2)
+                    HStack {
+                        Text(review.replyIsStale ? String(localized: "Your reply, to an earlier version") : String(localized: "Your reply"))
+                            .font(t.font(11, .semibold)).foregroundStyle(review.replyIsStale ? t.warn : t.label2)
+                        Spacer(minLength: 8)
+                        // Sending again replaces the reply on the App Store (Apple reviews it again before it shows).
+                        if !review.needsReply { SmallButton(label: String(localized: "Edit…")) { model.replying = review } }
+                    }
                     Text(r).font(t.font(12)).foregroundStyle(t.label2).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)

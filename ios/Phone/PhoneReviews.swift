@@ -131,7 +131,7 @@ struct PhoneReplySheet: View {
         .foregroundStyle(t.label)
         .background(t.sheet.ignoresSafeArea())
         .preferredColorScheme(t.scheme)
-        .onAppear { focused = true }
+        .onAppear { if text.isEmpty { text = review.response ?? "" }; focused = true }
     }
 
     private func send() async {
